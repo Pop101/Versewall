@@ -54,7 +54,7 @@ Keep `~/.local/bin` on the graphical session’s `PATH` for app-launcher and aut
 | GNOME on Wayland | Enable the included **Versewall** GNOME Shell extension after installing. The extension draws lyrics in the shell’s background group. |
 | Other Wayland compositors | Settings open normally. Wallpaper rendering requires layer-shell support or a shell-specific integration. |
 
-For GNOME Shell 45–50, log out and back in after installation, then run `gnome-extensions enable versewall@pop101.github.io`. On desktops supporting XDG Autostart, use the supplied entry to start lyrics at login:
+For GNOME Shell 45–51, log out and back in after installation, then run `gnome-extensions enable versewall@pop101.github.io`. On desktops supporting XDG Autostart, use the supplied entry to start lyrics at login:
 
 ```sh
 install -Dm644 data/versewall-autostart.desktop "$HOME/.config/autostart/versewall.desktop"

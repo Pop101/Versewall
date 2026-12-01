@@ -70,8 +70,9 @@ export default class Versewall extends Extension {
             if (!state.outputs.some(([x, y]) => x === m.x && y === m.y))
                 continue;
             const width = Math.round(m.width * 0.82);
-            const box = new St.BoxLayout({vertical: true, reactive: false, opacity: 0,
+            const box = new St.BoxLayout({reactive: false, opacity: 0,
                 width, style: `spacing: ${Math.round(state.size * 0.18)}px;`});
+            box.layout_manager.orientation = Clutter.Orientation.VERTICAL;
             this._root.add_child(box);
             state.lines.forEach((text, i) => {
                 const size = Math.round(state.size * (i === 0 ? 1 : 0.72));
