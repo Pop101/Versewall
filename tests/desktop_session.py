@@ -45,7 +45,9 @@ def prop(conn, sender, path, iface, key):
 
 def response(request, timeout):
     queries.append(request.full_url)
-    return io.BytesIO(json.dumps({"syncedLyrics": "[00:00]First line\n[00:09]Second line\n[00:15]Third line"}).encode())
+    lyrics = ("[00:00]New recording" if "track_name=Encore" in request.full_url
+              else "[00:00]First line\n[00:09]Second line\n[00:15]Third line")
+    return io.BytesIO(json.dumps({"syncedLyrics": lyrics}).encode())
 
 
 def wait(check, description, seconds=8):
@@ -118,7 +120,14 @@ def steps():
     bus.emit_signal(None, PATH, PROPS, "PropertiesChanged",
                     GLib.Variant("(sa{sv}as)", (PLAYER, {"PlaybackStatus": GLib.Variant("s", status)}, [])))
     yield from wait(lambda: not app.lines and ink(target) < 10, "fade out on pause")
-    print(f"PASS {mode}: {count} output(s), pixels, settings activation, selection, timing, seek, pause")
+    metadata["xesam:title"] = GLib.Variant("s", "Encore")
+    metadata["mpris:trackid"] = GLib.Variant("o", "/test/2")
+    status = "Playing"
+    bus.emit_signal(None, PATH, PROPS, "PropertiesChanged", GLib.Variant("(sa{sv}as)", (PLAYER, {
+        "PlaybackStatus": GLib.Variant("s", status), "Metadata": GLib.Variant("a{sv}", metadata)}, [])))
+    yield from wait(lambda: app.lines == ("New recording",), "resume on another track")
+    assert len(queries) == 2
+    print(f"PASS {mode}: {len(app.outputs)} output(s), pixels, settings, selection, seek, pause, track change")
 
 
 def advance():
