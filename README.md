@@ -8,7 +8,7 @@ By default, lyrics appear on every connected monitor, including monitors added d
 
 ## Run on Cerebrate or another Nix system
 
-From your graphical session, using a GitHub account with access to this repository:
+Run these commands from your graphical session using an SSH key with access to the private repository.
 
 ```sh
 git clone git@github.com:Pop101/versewall.git
@@ -20,13 +20,13 @@ The default package includes Python, GTK 3, Cairo and the Wayland layer-shell bi
 
 ### Start with Omanix
 
-Cerebrate configures its Omanix desktop through Home Manager. Add this input inside the existing `inputs` block of Cerebrate’s `flake.nix`:
+Cerebrate configures its Omanix desktop through Home Manager. Add Versewall to the existing `inputs` block of Cerebrate’s `flake.nix`.
 
 ```nix
 versewall.url = "git+ssh://git@github.com/Pop101/versewall.git";
 ```
 
-Add the following two entries to the existing `home-manager.users.${username}.imports` list in `mkDesktop`:
+Enable the service by adding both entries to the existing `home-manager.users.${username}.imports` list in `mkDesktop`.
 
 ```nix
 inputs.versewall.homeManagerModules.omanix
@@ -37,7 +37,7 @@ Rebuild Cerebrate with your usual workflow and log in. This uses Versewall’s l
 
 ## Install on other Linux distributions
 
-Use Python 3.10 or newer, PyGObject with Cairo support, GTK 3, and GNU Make. Wayland desktops with layer shell also need gtk-layer-shell and its introspection bindings. On Debian or Ubuntu:
+Use Python 3.10 or newer, PyGObject with Cairo support, GTK 3, and GNU Make. Wayland desktops with layer shell also need gtk-layer-shell and its introspection bindings. These commands install the dependencies and Versewall on Debian or Ubuntu.
 
 ```sh
 sudo apt install make python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1
@@ -54,7 +54,7 @@ Keep `~/.local/bin` on the graphical session’s `PATH` for app-launcher and aut
 | GNOME on Wayland | Enable the included **Versewall** GNOME Shell extension after installing. The extension draws lyrics in the shell’s background group. |
 | Other Wayland compositors | Settings open normally. Wallpaper rendering requires layer-shell support or a shell-specific integration. |
 
-For GNOME Shell 45–51, log out and back in after installation, then run `gnome-extensions enable versewall@pop101.github.io`. On desktops supporting XDG Autostart, use the supplied entry to start lyrics at login:
+For GNOME Shell 45–51, log out and back in after installation, then run `gnome-extensions enable versewall@pop101.github.io`. On desktops supporting XDG Autostart, copy the supplied entry to start lyrics at login.
 
 ```sh
 install -Dm644 data/versewall-autostart.desktop "$HOME/.config/autostart/versewall.desktop"
