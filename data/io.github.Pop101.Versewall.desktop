@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Versewall
+GenericName=Wallpaper lyrics
+Comment=Show time-synced lyrics on your desktop
+Exec=versewall
+Icon=audio-x-generic
+Terminal=false
+Categories=AudioVideo;Audio;Settings;
+Keywords=lyrics;music;wallpaper;

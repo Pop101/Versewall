@@ -1,0 +1,143 @@
+"""Run on an isolated D-Bus and test display. See tests/headless.sh."""
+
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import traceback
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from versewall.app import App
+from versewall.core import Settings, settings_path
+from versewall.media import PATH, PLAYER, PROPS
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib
+
+XML = f"""<node><interface name="{PLAYER}">
+  <property name="PlaybackStatus" type="s" access="read"/>
+  <property name="Metadata" type="a{{sv}}" access="read"/>
+  <property name="Position" type="x" access="read"/>
+  <property name="Rate" type="d" access="read"/>
+  <signal name="Seeked"><arg type="x"/></signal></interface></node>"""
+app = App()
+mode = os.environ["TEST_MODE"]
+count = 2 if mode == "wayland" else 1
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+info = Gio.DBusNodeInfo.new_for_xml(XML)
+metadata = {"xesam:title": GLib.Variant("s", "Fixture"),
+            "xesam:artist": GLib.Variant("as", ["Versewall"]),
+            "mpris:trackid": GLib.Variant("o", "/test/1")}
+position = 0
+started = 0
+status = "Playing"
+queries = []
+errors = []
+
+
+def prop(conn, sender, path, iface, key):
+    now = position + (time.monotonic() - started if started and status == "Playing" else 0)
+    return {"PlaybackStatus": GLib.Variant("s", status), "Rate": GLib.Variant("d", 1.0),
+            "Position": GLib.Variant("x", round(now * 1e6)), "Metadata": GLib.Variant("a{sv}", metadata)}[key]
+
+
+def response(request, timeout):
+    queries.append(request.full_url)
+    return io.BytesIO(json.dumps({"syncedLyrics": "[00:00]First line\n[00:09]Second line\n[00:15]Third line"}).encode())
+
+
+def wait(check, description, seconds=8):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if check():
+            return
+        yield
+    raise AssertionError(description)
+
+
+def capture(output):
+    geom = output.geometry
+    if mode == "x11":
+        return Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(), 0, 0, geom.width, geom.height)
+    outputs = json.loads(subprocess.check_output(["swaymsg", "-t", "get_outputs", "-r"]))
+    name = next(o["name"] for o in outputs if o["rect"]["x"] == geom.x and o["rect"]["y"] == geom.y)
+    path = Path(os.environ["XDG_RUNTIME_DIR"]) / (name + ".png")
+    subprocess.run(["grim", "-o", name, str(path)], check=True)
+    return GdkPixbuf.Pixbuf.new_from_file(str(path))
+
+
+def ink(output):
+    image = capture(output)
+    pixels = image.get_pixels()
+    stride, channels = image.get_rowstride(), image.get_n_channels()
+    top = image.get_height() // 2
+    return sum(pixels[y * stride + x * channels] > 150
+               for y in range(top, image.get_height(), 2) for x in range(0, image.get_width(), 2))
+
+
+def steps():
+    global position, status, started
+    yield from wait(lambda: app.mode == mode and len(app.windows_by_output) == count,
+                    f"expected {count} wallpaper surfaces on {mode}, got {app.mode!r}")
+    assert app.prefs is None
+    yield from wait(lambda: app.lines == ("First line", "Second line"), "first and upcoming lyric")
+    yield from wait(lambda: all(ink(o) > 30 for o in app.outputs), "visible text on every output")
+    assert len(queries) == 1
+    child = subprocess.Popen(["versewall"])
+    yield from wait(lambda: app.prefs is not None and child.poll() == 0, "settings activation")
+    app.prefs.hide()
+    target = app.outputs[-1]
+    app.prefs.monitors.set_active_id(target.key)
+    app.prefs.change("lines", 1)
+    app.prefs.change("color", "#d0a0ff")
+    assert Settings.load(settings_path()) == app.settings
+    assert app.settings.monitor == target.key
+    assert len(app.windows_by_output) == 1
+    yield from wait(lambda: app.lines == ("First line",), "line count applied")
+    if count > 1:
+        ready = time.monotonic() + 0.75
+        yield from wait(lambda: time.monotonic() > ready, "finish transitions")
+        yield from wait(lambda: ink(app.outputs[0]) < 10 and ink(target) > 30, "selected output only")
+        subprocess.run(["swaymsg", "create_output"], check=True, stdout=subprocess.DEVNULL)
+        yield from wait(lambda: len(app.outputs) == 3, "hot-plugged output enumerated")
+        assert len(app.windows_by_output) == 1
+        app.prefs.monitors.set_active_id("*")
+        yield from wait(lambda: len(app.windows_by_output) == 3, "all three outputs enabled")
+        ready = time.monotonic() + 0.75
+        yield from wait(lambda: time.monotonic() > ready, "finish hotplug transition")
+        yield from wait(lambda: all(ink(o) > 30 for o in app.outputs), "lyrics on hot-plugged output")
+    position, started = 8.6, time.monotonic()
+    bus.emit_signal(None, PATH, PLAYER, "Seeked", GLib.Variant("(x)", (8600000,)))
+    yield from wait(lambda: app.lines == ("Second line",), "advance after seek", 2)
+    position, started = 0, 0
+    bus.emit_signal(None, PATH, PLAYER, "Seeked", GLib.Variant("(x)", (0,)))
+    yield from wait(lambda: app.lines == ("First line",), "backwards seek", 2)
+    status = "Paused"
+    bus.emit_signal(None, PATH, PROPS, "PropertiesChanged",
+                    GLib.Variant("(sa{sv}as)", (PLAYER, {"PlaybackStatus": GLib.Variant("s", status)}, [])))
+    yield from wait(lambda: not app.lines and ink(target) < 10, "fade out on pause")
+    print(f"PASS {mode}: {count} output(s), pixels, settings activation, selection, timing, seek, pause")
+
+
+def advance():
+    try:
+        next(scenario)
+        return True
+    except StopIteration:
+        pass
+    except Exception:
+        errors.append(traceback.format_exc())
+    app.quit()
+    return False
+
+
+bus.register_object(PATH, info.interfaces[0], None, prop, None)
+owner = Gio.bus_own_name_on_connection(bus, "org.mpris.MediaPlayer2.versewalltest", Gio.BusNameOwnerFlags.NONE)
+scenario = steps()
+GLib.timeout_add(80, advance)
+with patch("versewall.provider.urlopen", response):
+    app.run(["versewall", "--background"])
+if errors:
+    sys.exit(errors[0])
