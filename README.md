@@ -23,10 +23,7 @@ The default package includes Python, GTK 3, Cairo and the Wayland layer-shell bi
 Cerebrate configures its Omanix desktop through Home Manager. Add this input inside the existing `inputs` block of Cerebrate’s `flake.nix`:
 
 ```nix
-versewall = {
-  url = "git+ssh://git@github.com/Pop101/versewall.git";
-  inputs.nixpkgs.follows = "nixpkgs";
-};
+versewall.url = "git+ssh://git@github.com/Pop101/versewall.git";
 ```
 
 Add the following two entries to the existing `home-manager.users.${username}.imports` list in `mkDesktop`:
@@ -36,7 +33,7 @@ inputs.versewall.homeManagerModules.omanix
 { services.versewall.enable = true; }
 ```
 
-Rebuild Cerebrate with your usual workflow and log in. The module installs the launcher and adds `versewall --background` to `omanix.hyprland.extraAutostart`. Lyrics sit on Hyprland’s bottom layer above the wallpaper and beneath ordinary windows. On a different Home Manager desktop that starts `graphical-session.target`, use `homeManagerModules.default` for a systemd user service. [Cerebrate flake](https://github.com/Pop101/Cerebrate/blob/main/flake.nix)
+Rebuild Cerebrate with your usual workflow and log in. This uses Versewall’s locked GTK dependencies. The module installs the launcher and adds `versewall --background` to `omanix.hyprland.extraAutostart`. Lyrics sit on Hyprland’s bottom layer above the wallpaper and beneath ordinary windows. On a different Home Manager desktop that starts `graphical-session.target`, use `homeManagerModules.default` for a systemd user service. [Cerebrate flake](https://github.com/Pop101/Cerebrate/blob/main/flake.nix)
 
 ## Install on other Linux distributions
 
