@@ -88,25 +88,28 @@ def place_lines(cr, lines, font, size, width, height, preview):
     return rows
 
 
-def transition(previous, current, progress, distance, multiline):
+def fade_weights(progress, replacing):
+    if replacing:
+        return max(0, 1 - 2 * progress), max(0, 2 * progress - 1)
+    return 1 - progress, progress
+
+
+def transition(previous, current, progress, distance, animation):
     if progress >= 1:
         return current
-    if not multiline or not previous or not current:
-        # A single line fades through. Empty frames fade only the visible side.
-        outgoing, incoming = 1 - progress, progress
-        if previous and current:
-            outgoing, incoming = max(0, 1 - 2 * progress), max(0, 2 * progress - 1)
+    if animation == "fade" or (animation == "roll" and not (previous and current)):
+        # Fade through on a cue change. At the edges of a song, fade the visible side.
+        outgoing, incoming = fade_weights(progress, bool(previous and current))
         return ([(text, y, size, alpha * outgoing) for text, y, size, alpha in previous]
                 + [(text, y, size, alpha * incoming) for text, y, size, alpha in current])
 
-    # On a normal cue change, move the already-visible upcoming lines into
-    # their new positions. Draw each shared lyric once at full transition opacity.
-    mix = progress * progress * (3 - 2 * progress)
-    remaining = [row[0] for row in previous[1:]]
-    shared = len(remaining) if remaining == [row[0] for row in current[:len(remaining)]] else 0
-    leaving = previous[:1] if shared else previous
+    mix = ease(progress)
+    rolls_forward = len(previous) > 1 and previous[1][0] == current[0][0]
+    shared = int(rolls_forward)
+    leaving = previous[:1] + previous[1 + shared:]
     rows = [(text, y - mix * distance, size, alpha * (1 - mix))
             for text, y, size, alpha in leaving]
+    # Move each upcoming lyric to its new position without drawing it twice.
     for before, after in zip(previous[1:1 + shared], current):
         _, old_y, old_size, old_alpha = before
         text, y, size, alpha = after
@@ -116,6 +119,69 @@ def transition(previous, current, progress, distance, multiline):
     rows.extend((text, y + (1 - mix) * distance, size, alpha * mix)
                 for text, y, size, alpha in current[shared:])
     return rows
+
+
+def ease(progress):
+    return progress * progress * (3 - 2 * progress)
+
+
+def layout_rows(cr, rows, font, width):
+    return [(line_layout(cr, text, font, size, width), y, size, alpha)
+            for text, y, size, alpha in rows if alpha > 0]
+
+
+def draw_rows(cr, rows, x, color, scale, opacity=1, offset=0):
+    for layout, y, size, alpha in rows:
+        alpha *= opacity
+        y = round((y + offset) * scale) / scale
+        cr.move_to(x, y)
+        PangoCairo.layout_path(cr, layout)
+        cr.set_source_rgba(0, 0, 0, alpha * 0.65)
+        cr.set_line_width(max(1, size * 0.035))
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        cr.stroke()
+        cr.set_source_rgba(color.red, color.green, color.blue, alpha)
+        cr.move_to(x, y)
+        PangoCairo.show_layout(cr, layout)
+
+
+def draw_wipe(cr, previous, current, progress, x, color, scale, width, height):
+    ink = [layout.get_pixel_extents()[0] for layout, *_ in previous + current]
+    if not ink:
+        return
+    left = x + min(rect.x for rect in ink) - 2
+    right = x + max(rect.x + rect.width for rect in ink) + 2
+    cut = min(width, max(0, round((left + (right - left) * progress) * scale) / scale))
+    for rows, start, span in ((current, 0, cut), (previous, cut, width - cut)):
+        cr.save()
+        cr.rectangle(start, 0, span, height)
+        cr.clip()
+        draw_rows(cr, rows, x, color, scale)
+        cr.restore()
+
+
+def draw_zoom(cr, rows, factor, opacity, x, color, scale, width):
+    if not rows or opacity <= 0:
+        return
+    first, last = rows[0], rows[-1]
+    center_y = (first[1] + last[1] + last[0].get_pixel_size()[1]) / 2
+    cr.save()
+    cr.translate(width / 2, center_y)
+    cr.scale(factor, factor)
+    cr.translate(-width / 2, -center_y)
+    for layout, *_ in rows:
+        PangoCairo.update_layout(cr, layout)
+    draw_rows(cr, rows, x, color, scale, opacity)
+    cr.restore()
+
+
+def draw_slide(cr, previous, current, mix, x, color, scale, distance):
+    if previous and current:
+        last_layout, last_y, *_ = previous[-1]
+        gap = distance * 0.2
+        distance = max(distance, last_y + last_layout.get_pixel_size()[1] - current[0][1] + gap)
+    draw_rows(cr, previous, x, color, scale, opacity=1 - mix, offset=-distance * mix)
+    draw_rows(cr, current, x, color, scale, opacity=mix, offset=distance * (1 - mix))
 
 
 class Canvas(Gtk.DrawingArea):
@@ -128,13 +194,21 @@ class Canvas(Gtk.DrawingArea):
         self.tick = None
         self.connect("draw", self.paint)
 
-    def show_lines(self, lines):
-        if self.lines == lines:
+    def show_lines(self, lines, *, animate=True):
+        if self.lines == lines and animate:
             return
-        self.old, self.lines = self.lines, lines
-        self.started = time.monotonic()
-        if self.settings.fade_ms and self.tick is None:
-            self.tick = self.add_tick_callback(self.animate)
+        if animate and self.settings.fade_ms:
+            self.old = self.lines
+            self.started = time.monotonic()
+            if self.tick is None:
+                self.tick = self.add_tick_callback(self.animate)
+        else:
+            self.old = ()
+            self.started = 0
+            if self.tick is not None:
+                self.remove_tick_callback(self.tick)
+                self.tick = None
+        self.lines = lines
         self.queue_draw()
 
     def animate(self, widget, clock):
@@ -171,20 +245,22 @@ class Canvas(Gtk.DrawingArea):
         color.parse(self.settings.color)
         scale = self.get_scale_factor()
         x = round((width - line_width) * scale / 2) / scale
-        for text, y, pixels, alpha in transition(previous, current, progress, size, self.settings.lines > 1):
-            if alpha <= 0:
-                continue
-            layout = line_layout(cr, text, font, pixels, line_width)
-            y = round(y * scale) / scale
-            cr.move_to(x, y)
-            PangoCairo.layout_path(cr, layout)
-            cr.set_source_rgba(0, 0, 0, alpha * 0.65)
-            cr.set_line_width(max(1, pixels * 0.035))
-            cr.set_line_join(cairo.LINE_JOIN_ROUND)
-            cr.stroke()
-            cr.set_source_rgba(color.red, color.green, color.blue, alpha)
-            cr.move_to(x, y)
-            PangoCairo.show_layout(cr, layout)
+        animation = self.settings.animation
+        if progress < 1 and animation in ("wipe", "slide", "zoom"):
+            old_rows = layout_rows(cr, previous, font, line_width)
+            new_rows = layout_rows(cr, current, font, line_width)
+            mix = ease(progress)
+            if animation == "wipe":
+                draw_wipe(cr, old_rows, new_rows, progress, x, color, scale, width, height)
+            elif animation == "slide":
+                draw_slide(cr, old_rows, new_rows, mix, x, color, scale, size)
+            else:
+                outgoing, incoming = fade_weights(mix, bool(old_rows and new_rows))
+                draw_zoom(cr, old_rows, 1 + 0.14 * mix, outgoing, x, color, scale, width)
+                draw_zoom(cr, new_rows, 0.84 + 0.16 * mix, incoming, x, color, scale, width)
+        else:
+            rows = transition(previous, current, progress, size, animation)
+            draw_rows(cr, layout_rows(cr, rows, font, line_width), x, color, scale)
         return True
 
 

@@ -2,11 +2,12 @@ from dataclasses import replace
 
 from gi.repository import Gdk, Gtk, Pango
 
+from .core import ANIMATIONS
 from .render import Canvas, font_description
 
 SAMPLE = ("The evening settles into blue", "A little light along the shore",
           "We follow where the river turns", "Past windows open to the sky",
-          "Until the stars come into view")
+          "Until the stars come into view", "Across the water, out of sight")
 
 
 class Preferences(Gtk.ApplicationWindow):
@@ -14,7 +15,7 @@ class Preferences(Gtk.ApplicationWindow):
         super().__init__(application=app, title="Versewall")
         self.owner = app
         self.refreshing = False
-        self.set_default_size(490, 510)
+        self.set_default_size(490, 570)
         self.set_position(Gtk.WindowPosition.CENTER)
         header = Gtk.HeaderBar(title="Versewall", subtitle="Wallpaper lyrics", show_close_button=True)
         self.set_titlebar(header)
@@ -26,6 +27,9 @@ class Preferences(Gtk.ApplicationWindow):
         self.preview = Canvas(app.settings, preview=True)
         self.preview.set_size_request(320, 150)
         box.pack_start(self.preview, False, False, 0)
+        replay = Gtk.Button(label="Replay preview", halign=Gtk.Align.END)
+        replay.connect("clicked", lambda _: self.update_preview(play=True))
+        box.pack_start(replay, False, False, 0)
         grid = Gtk.Grid(row_spacing=12, column_spacing=24)
         box.pack_start(grid, False, False, 0)
 
@@ -55,12 +59,22 @@ class Preferences(Gtk.ApplicationWindow):
         def number(n, label, key, lo, hi, step):
             control = Gtk.SpinButton.new_with_range(lo, hi, step)
             control.set_value(getattr(app.settings, key))
-            control.connect("value-changed", lambda w: self.change(key, w.get_value_as_int()))
+            def on_value_changed(widget):
+                if not self.refreshing:
+                    self.change(key, widget.get_value_as_int())
+            control.connect("value-changed", on_value_changed)
             row(n, label, control)
+            return control
 
-        number(3, "Visible lines (including current)", "lines", 1, 5, 1)
+        self.line_count = number(3, "Visible lines", "lines", 1, 5, 1)
         number(4, "Text size (px)", "size", 14, 80, 1)
-        number(5, "Transition duration (ms)", "fade_ms", 0, 1500, 50)
+        self.animation = Gtk.ComboBoxText()
+        for key, label in ANIMATIONS.items():
+            self.animation.append(key, label)
+        self.animation.set_active_id(app.settings.animation)
+        self.animation.connect("changed", self.pick_animation)
+        row(5, "Animation", self.animation)
+        number(6, "Transition duration (ms)", "fade_ms", 0, 1500, 50)
         box.pack_start(Gtk.Separator(), False, False, 0)
         self.status = Gtk.Label(xalign=0, wrap=True, selectable=True)
         box.pack_start(self.status, False, False, 0)
@@ -95,11 +109,21 @@ class Preferences(Gtk.ApplicationWindow):
             font.unset_fields(Pango.FontMask.SIZE)
             self.change("font", font.to_string())
 
+    def pick_animation(self, combo):
+        if combo.get_active_id():
+            self.change("animation", combo.get_active_id())
+
     def change(self, key, value):
         self.owner.configure(replace(self.owner.settings, **{key: value}))
-        self.update_preview()
+        self.update_preview(play=key in ("animation", "fade_ms"))
 
-    def update_preview(self):
-        self.preview.settings = self.owner.settings
-        self.preview.show_lines(SAMPLE[:self.owner.settings.lines])
-        self.preview.queue_draw()
+    def update_preview(self, *, play=False):
+        settings = self.owner.settings
+        self.refreshing = True
+        self.line_count.set_value(settings.visible_lines)
+        self.line_count.set_sensitive(settings.animation != "roll")
+        self.refreshing = False
+        self.preview.settings = settings
+        self.preview.show_lines(SAMPLE[:settings.visible_lines], animate=False)
+        if play:
+            self.preview.show_lines(SAMPLE[1:1 + settings.visible_lines])

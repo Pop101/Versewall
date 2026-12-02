@@ -137,7 +137,7 @@ class App(Gtk.Application):
             status = self.result.message
             if self.result.lyrics:
                 now = p.at(time.monotonic())
-                lines, deadline = self.result.lyrics.frame(now, self.settings.lines)
+                lines, deadline = self.result.lyrics.frame(now, self.settings.visible_lines)
                 if self.track.duration:
                     if now >= self.track.duration:
                         lines, deadline = (), None

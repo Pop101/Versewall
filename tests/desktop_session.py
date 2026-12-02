@@ -10,9 +10,11 @@ import time
 import traceback
 from unittest.mock import patch
 
+import cairo
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from versewall.app import App
-from versewall.core import Settings, settings_path
+from versewall.core import ANIMATIONS, Settings, settings_path
 from versewall.media import PATH, PLAYER, PROPS
 from versewall.render import transition
 from gi.repository import GdkPixbuf, Gio, GLib, Pango
@@ -76,6 +78,15 @@ def ink(output):
                for y in range(top, image.get_height(), 2) for x in range(0, image.get_width(), 2))
 
 
+def preview_frame(preview, progress):
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, preview.get_allocated_width(), preview.get_allocated_height())
+    elapsed = progress * preview.settings.fade_ms / 1000
+    with patch("versewall.render.time.monotonic", return_value=preview.started + elapsed):
+        preview.paint(preview, cairo.Context(surface))
+    surface.flush()
+    return bytes(surface.get_data())
+
+
 def steps():
     global position, status, started
     yield from wait(lambda: app.layer_shell and len(app.windows_by_output) == 2, "two wallpaper surfaces")
@@ -86,11 +97,12 @@ def steps():
     assert len(queries) == 1
     before = [("First", 0, 36, 1), ("Second", 45, 26, 0.62)]
     after = [("Second", 0, 36, 1), ("Third", 45, 26, 0.62)]
-    moving = [row for row in transition(before, after, 0.5, 36, True) if row[0] == "Second"]
+    moving = [row for row in transition(before, after, 0.5, 36, "roll") if row[0] == "Second"]
     assert moving == [("Second", 22.5, 31, 0.81)]
-    assert all(row[3] == 0 for row in transition(before[:1], after[:1], 0.5, 36, False))
+    assert all(row[3] == 0 for row in transition(before, after, 0.5, 36, "fade"))
     child = subprocess.Popen([os.environ["VERSEWALL_BIN"]])
     yield from wait(lambda: app.prefs is not None and child.poll() == 0, "settings activation")
+    yield from wait(lambda: app.prefs.preview.get_allocated_width() >= 320, "preview layout")
     app.prefs.hide()
     target = app.outputs[-1]
     yield
@@ -100,6 +112,31 @@ def steps():
     assert app.settings.font == "Monospace Bold" and app.settings.size == 36
     assert app.prefs.preview.settings.font == app.settings.font
     yield from wait(lambda: capture(target).get_pixels() != default_pixels, "font repainted the wallpaper")
+
+    prefs = app.prefs
+    assert prefs.animation.get_active_id() == "fade"
+    prefs.change("lines", 1)
+    assert app.lines == ("First line",)
+    prefs.animation.set_active_id("roll")
+    assert app.lines == ("First line", "Second line")
+    assert not prefs.line_count.get_sensitive() and prefs.line_count.get_value_as_int() == 2
+    prefs.animation.set_active_id("fade")
+    assert app.lines == ("First line",) and prefs.line_count.get_value_as_int() == 1
+    prefs.change("lines", 2)
+    prefs.change("fade_ms", 1000)
+    in_motion, endpoints = set(), set()
+    for animation in ANIMATIONS:
+        prefs.animation.set_active_id(animation)
+        assert Settings.load(settings_path()).animation == animation
+        assert all(w.canvas.settings.animation == animation for w in app.windows_by_output.values())
+        assert prefs.preview.old and prefs.preview.lines != prefs.preview.old
+        in_motion.add((preview_frame(prefs.preview, 0.33), preview_frame(prefs.preview, 0.67)))
+        endpoints.add(preview_frame(prefs.preview, 1.1))
+    assert len(in_motion) == len(ANIMATIONS) and len(endpoints) == 1
+    prefs.change("fade_ms", 0)
+    assert prefs.preview.tick is None and not prefs.preview.old
+    prefs.animation.set_active_id("fade")
+    prefs.change("fade_ms", 350)
 
     app.prefs.monitors.set_active_id(target.key)
     app.prefs.change("lines", 1)
@@ -136,7 +173,7 @@ def steps():
         "PlaybackStatus": GLib.Variant("s", status), "Metadata": GLib.Variant("a{sv}", metadata)}, [])))
     yield from wait(lambda: app.lines == ("New recording",), "resume on another track")
     assert len(queries) == 2
-    print("PASS Wayland: 1× and 2× output scaling, font picker, rolling lyrics, settings, seek, pause, track change")
+    print("PASS Wayland: five animations and preview, 1× and 2× scaling, preferences, playback sync")
 
 
 def advance():

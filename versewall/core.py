@@ -9,6 +9,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 DEFAULT_FONT = "Inter Medium"
+ANIMATIONS = {"fade": "Fade", "roll": "Roll", "wipe": "Wipe", "slide": "Slide", "zoom": "Zoom"}
+DEFAULT_ANIMATION = "fade"
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,11 @@ class Settings:
     size: int = 36
     fade_ms: int = 350
     font: str = DEFAULT_FONT
+    animation: str = DEFAULT_ANIMATION
+
+    @property
+    def visible_lines(self):
+        return 2 if self.animation == "roll" else self.lines
 
     @classmethod
     def load(cls, path):
@@ -109,10 +116,13 @@ class Settings:
         font = raw.get("font")
         if not isinstance(font, str) or not font.strip() or not font.isprintable():
             font = defaults.font
+        animation = raw.get("animation")
+        if not isinstance(animation, str) or animation not in ANIMATIONS:
+            animation = defaults.animation
         return cls(monitor if isinstance(monitor, str) and monitor else "*",
                    color if isinstance(color, str) and re.fullmatch("#[0-9a-fA-F]{6}", color) else defaults.color,
                    integer("lines", 1, 5), integer("size", 14, 80), integer("fade_ms", 0, 1500),
-                   font.strip())
+                   font.strip(), animation)
 
     def save(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
