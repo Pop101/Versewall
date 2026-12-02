@@ -12,7 +12,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk
 from .core import Settings, settings_path
 from .media import Players
 from .provider import Fetcher
-from .render import Wallpaper, layer_shell_available, outputs, register_default_font
+from .render import Wallpaper, layer_shell_available, outputs
 from .settings import Preferences
 
 APP_ID = "io.github.Pop101.Versewall"
@@ -36,7 +36,6 @@ class App(Gtk.Application):
     def do_startup(self):
         Gtk.Application.do_startup(self)
         self.hold()
-        register_default_font()
         GLib.set_application_name("Versewall")
         self.bus = self.get_dbus_connection()
         self.display = Gdk.Display.get_default()

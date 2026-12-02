@@ -15,9 +15,11 @@ import cairo
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from versewall.app import App
 from versewall.core import ANIMATIONS, Settings, settings_path
+from versewall.font_browser import FontBrowser
+from versewall.fonts import FAVORITE_GROUPS, GENERIC_FAMILIES, font_key
 from versewall.media import PATH, PLAYER, PROPS
 from versewall.render import transition
-from gi.repository import GdkPixbuf, Gio, GLib, Pango
+from gi.repository import GdkPixbuf, Gio, GLib, Gtk
 
 XML = f"""<node><interface name="{PLAYER}">
   <property name="PlaybackStatus" type="s" access="read"/>
@@ -87,6 +89,44 @@ def preview_frame(preview, progress):
     return bytes(surface.get_data())
 
 
+def choose_font(prefs):
+    chosen = []
+
+    def select():
+        browser = next(window for window in Gtk.Window.list_toplevels() if isinstance(window, FontBrowser))
+        try:
+            installed = {font_key(family.get_name()) for family in browser.get_pango_context().list_families()
+                         if family.list_faces()} - GENERIC_FAMILIES
+            assert {font_key(row[1]) for row in browser.fonts} == installed
+            assert {font_key(row[1]) for row in browser.fonts if row[0]} == installed & FAVORITE_GROUPS.keys()
+            stars = [bool(row[0]) for row in browser.fonts]
+            assert stars == sorted(stars, reverse=True)
+            for group in ("serif", "sans", "script"):
+                browser.group_buttons[group].set_active(True)
+                assert all(row[3] == group for row in browser.filtered)
+            browser.search.set_text("no matching font 9874")
+            assert len(browser.filtered) == 0 and browser.get_font() is None
+            name, group = next((row[1], row[3]) for row in browser.fonts
+                               if row[1] != browser.selected_font.get_family())
+            browser.group_buttons[group].set_active(True)
+            browser.search.set_text(name.upper())
+            assert all(all(font_key(word) in font_key(row[1]) for word in name.split()) for row in browser.filtered)
+            row = next(row for row in browser.filtered if row[1] == name)
+            browser.tree.get_selection().select_iter(row.iter)
+            assert browser.get_font().get_family() == name
+            chosen.append(browser.get_font().to_string())
+            browser.response(Gtk.ResponseType.OK)
+        except Exception:
+            errors.append(traceback.format_exc())
+            browser.response(Gtk.ResponseType.CANCEL)
+        return False
+
+    GLib.idle_add(select)
+    prefs.font.clicked()
+    assert chosen, "font browser did not return a selection"
+    return chosen[0]
+
+
 def steps():
     global position, status, started
     yield from wait(lambda: app.layer_shell and len(app.windows_by_output) == 2, "two wallpaper surfaces")
@@ -107,9 +147,8 @@ def steps():
     target = app.outputs[-1]
     yield
     default_pixels = capture(target).get_pixels()
-    app.prefs.font.set_font_desc(Pango.FontDescription.from_string("Monospace Bold 24"))
-    app.prefs.font.emit("font-set")
-    assert app.settings.font == "Monospace Bold" and app.settings.size == 36
+    selected_font = choose_font(app.prefs)
+    assert app.settings.font == selected_font and app.settings.size == 36
     assert app.prefs.preview.settings.font == app.settings.font
     yield from wait(lambda: capture(target).get_pixels() != default_pixels, "font repainted the wallpaper")
 
@@ -173,7 +212,7 @@ def steps():
         "PlaybackStatus": GLib.Variant("s", status), "Metadata": GLib.Variant("a{sv}", metadata)}, [])))
     yield from wait(lambda: app.lines == ("New recording",), "resume on another track")
     assert len(queries) == 2
-    print("PASS Wayland: five animations and preview, 1× and 2× scaling, preferences, playback sync")
+    print("PASS Wayland: installed favorites, font search and categories, animations, scaling, playback sync")
 
 
 def advance():

@@ -1,8 +1,9 @@
 from dataclasses import replace
 
-from gi.repository import Gdk, Gtk, Pango
+from gi.repository import Gdk, Gtk
 
 from .core import ANIMATIONS
+from .font_browser import FontBrowser
 from .render import Canvas, font_description
 
 SAMPLE = ("The evening settles into blue", "A little light along the shore",
@@ -50,10 +51,9 @@ class Preferences(Gtk.ApplicationWindow):
         self.color.connect("color-set", self.pick_color)
         row(1, "Text color", self.color)
 
-        self.font = Gtk.FontButton(title="Lyric font", show_size=False)
-        self.font.set_level(Gtk.FontChooserLevel.STYLE)
-        self.font.set_font_desc(font_description(app.settings.font))
-        self.font.connect("font-set", self.pick_font)
+        self.font = Gtk.Button()
+        self.font.connect("clicked", self.pick_font)
+        self.update_font_label()
         row(2, "Font", self.font)
 
         def number(n, label, key, lo, hi, step):
@@ -103,11 +103,19 @@ class Preferences(Gtk.ApplicationWindow):
         c = button.get_rgba()
         self.change("color", "#{:02x}{:02x}{:02x}".format(*(round(v * 255) for v in (c.red, c.green, c.blue))))
 
-    def pick_font(self, button):
-        font = button.get_font_desc()
-        if font and font.get_family():
-            font.unset_fields(Pango.FontMask.SIZE)
+    def update_font_label(self):
+        self.font.set_label(font_description(self.owner.settings.font).to_string())
+
+    def pick_font(self, _button):
+        browser = FontBrowser(self, font_description(self.owner.settings.font))
+        response = browser.run()
+        font = browser.get_font()
+        if response == Gtk.ResponseType.OK and font:
             self.change("font", font.to_string())
+        elif response == FontBrowser.DEFAULT_RESPONSE:
+            self.change("font", "")
+        browser.destroy()
+        self.update_font_label()
 
     def pick_animation(self, combo):
         if combo.get_active_id():

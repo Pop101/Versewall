@@ -15,8 +15,8 @@
           default = pkgs.mkShell {
             inputsFrom = [ self.packages.${system}.default ];
             packages = with pkgs; [
-              (python3.withPackages (p: [ p.pygobject3 p.pycairo ]))
-              sway grim dbus
+              (python3.withPackages (p: [ p.pygobject3 p.pycairo p.fonttools ]))
+              sway grim dbus fontconfig
             ];
           };
         });

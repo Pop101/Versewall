@@ -1,8 +1,7 @@
-import os
 import time
-import warnings
 from collections import Counter
 from dataclasses import dataclass
+from functools import lru_cache
 
 import cairo
 import gi
@@ -10,9 +9,9 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("PangoCairo", "1.0")
 gi.require_version("GtkLayerShell", "0.1")
-from gi.repository import Gdk, GLib, Gtk, GtkLayerShell as Layer, Pango, PangoCairo
+from gi.repository import Gdk, Gtk, GtkLayerShell as Layer, Pango, PangoCairo
 
-from .core import DEFAULT_FONT
+from .fonts import DEFAULT_FAMILIES
 
 
 @dataclass
@@ -44,19 +43,20 @@ def layer_shell_available(display):
     return "Wayland" in display.__gtype__.name and Layer.is_supported()
 
 
-def register_default_font():
-    path = os.environ.get("VERSEWALL_FONT_FILE")
-    font_map = PangoCairo.FontMap.get_default()
-    if path and hasattr(font_map, "add_font_file"):
-        try:
-            font_map.add_font_file(path)
-        except GLib.Error as exc:
-            warnings.warn(f"Could not load the default lyric font: {exc}", stacklevel=2)
-
-
 def font_description(name):
-    font = Pango.FontDescription.from_string(name)
-    return font if font.get_family() else Pango.FontDescription.from_string(DEFAULT_FONT)
+    font_map = PangoCairo.FontMap.get_default()
+    return resolve_font(name, font_map, font_map.get_serial())
+
+
+@lru_cache(maxsize=64)
+def resolve_font(name, font_map, _serial):
+    if name:
+        font = Pango.FontDescription.from_string(name)
+        family = font.get_family()
+        if family and font_map.get_family(family):
+            return font
+    fallback = next((family for family in DEFAULT_FAMILIES if font_map.get_family(family)), "Sans")
+    return Pango.FontDescription.from_string(fallback)
 
 
 def line_layout(cr, text, font, size, width):

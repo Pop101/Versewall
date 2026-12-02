@@ -1,16 +1,16 @@
-{ lib, python3Packages, gtk3, gtk-layer-shell, gobject-introspection, wrapGAppsHook3, inter }:
+{ lib, python3Packages, gtk3, gtk-layer-shell, gobject-introspection, wrapGAppsHook3, fontconfig }:
 python3Packages.buildPythonApplication {
   pname = "versewall";
   version = "0.1.0";
   src = lib.cleanSource ./.;
   pyproject = true;
   build-system = [ python3Packages.setuptools ];
-  dependencies = with python3Packages; [ pygobject3 pycairo ];
+  dependencies = with python3Packages; [ pygobject3 pycairo fonttools ];
   nativeBuildInputs = [ gobject-introspection wrapGAppsHook3 ];
   buildInputs = [ gtk3 gtk-layer-shell ];
   dontWrapGApps = true;
   preFixup = ''
-    makeWrapperArgs+=("''${gappsWrapperArgs[@]}" --set VERSEWALL_FONT_FILE "${inter}/share/fonts/truetype/Inter.ttc")
+    makeWrapperArgs+=("''${gappsWrapperArgs[@]}" --prefix PATH : "${lib.makeBinPath [ fontconfig ]}")
   '';
   postInstall = ''
     install -Dm644 io.github.Pop101.Versewall.desktop "$out/share/applications/io.github.Pop101.Versewall.desktop"

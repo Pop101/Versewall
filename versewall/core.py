@@ -8,7 +8,7 @@ import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-DEFAULT_FONT = "Inter Medium"
+DEFAULT_FONT = ""
 ANIMATIONS = {"fade": "Fade", "roll": "Roll", "wipe": "Wipe", "slide": "Slide", "zoom": "Zoom"}
 DEFAULT_ANIMATION = "fade"
 

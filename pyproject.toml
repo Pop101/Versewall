@@ -7,6 +7,7 @@ name = "versewall"
 version = "0.1.0"
 description = "Time-synced lyrics on the Wayland desktop wallpaper"
 requires-python = ">=3.10"
+dependencies = ["fonttools>=4"]
 
 [project.scripts]
 versewall = "versewall.app:main"
