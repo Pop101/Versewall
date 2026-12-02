@@ -10,7 +10,7 @@ Versewall reads playback from MPRIS players such as Spotify and matches the reco
 
 Open **Versewall** from the app menu to choose a monitor, font, text color, size and line count. The **Font** browser searches installed families, groups them under Serif, Sans serif and Script, and puts installed favorites first. Pick a style to see a sample before applying it. The default prefers Bahnschrift, Outfit, Urbanist or Montserrat when installed, then uses your system sans serif. Closing settings leaves lyrics running.
 
-**Animation** offers Fade (default), Roll, Wipe, Slide and Zoom. Roll shows the current and next line and moves the next lyric up as it becomes current. Wipe reveals lyrics left to right, Slide moves the lyric block up, and Zoom scales it up as it appears. Use **Replay preview** to compare effects and **Transition duration** to adjust speed. A duration of 0 ms switches lyrics instantly.
+**Animation** offers Fade (default), Roll, Wipe, Slide and Zoom. Roll shows the current and next line and moves the next lyric up as it becomes current. Wipe reveals lyrics left to right, Slide moves the lyric block up, and Zoom scales it up as it appears. Lyrics keep their line breaks as they animate. Use **Replay preview** to compare effects and **Transition duration** to adjust speed. A duration of 0 ms switches lyrics instantly.
 
 ## Font previews
 

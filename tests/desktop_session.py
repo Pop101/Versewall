@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import traceback
+from dataclasses import replace
 from unittest.mock import patch
 
 import cairo
@@ -18,7 +19,7 @@ from versewall.core import ANIMATIONS, Settings, settings_path
 from versewall.font_browser import FontBrowser
 from versewall.fonts import FAVORITE_GROUPS, GENERIC_FAMILIES, font_key
 from versewall.media import PATH, PLAYER, PROPS
-from versewall.render import transition
+from versewall.render import font_description, line_layout, transition
 from gi.repository import GdkPixbuf, Gio, GLib, Gtk
 
 XML = f"""<node><interface name="{PLAYER}">
@@ -89,6 +90,46 @@ def preview_frame(preview, progress):
     return bytes(surface.get_data())
 
 
+def check_stable_wrap(preview):
+    original = preview.settings
+    preview.settings = replace(original, font="Monospace", size=60, fade_ms=1000)
+    layout_width = preview.get_allocated_width() * 0.91
+    size = preview.settings.size * 0.53
+    cr = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1))
+    font = font_description(preview.settings.font)
+    # Find a cue the old renderer would display on one line before promotion,
+    # then wrap at full size. Calculate it from the installed monospace font.
+    for words in range(1, 50):
+        cue = " ".join(["river"] * words)
+        full = line_layout(cr, cue, font, size, layout_width)
+        upcoming = line_layout(cr, cue, font, size * 0.72, layout_width)
+        if full.get_line_count() == 2 and upcoming.get_line_count() == 1:
+            break
+    else:
+        raise AssertionError("could not construct a lyric at the wrap threshold")
+
+    with patch("versewall.render.line_layout", wraps=line_layout) as shape:
+        preview.show_lines(("First", cue), animate=False)
+        preview_frame(preview, 1.1)
+        layout = preview.layouts[cue]
+        assert layout.get_line_count() == 2
+        serial = layout.get_serial()
+        for animation in ANIMATIONS:
+            preview.settings = replace(preview.settings, animation=animation)
+            preview.show_lines(("First", cue), animate=False)
+            preview.show_lines((cue, "Third"))
+            for progress in (0.0, 0.25, 0.5, 0.75, 1.1):
+                preview_frame(preview, progress)
+                assert preview.layouts[cue] is layout and layout.get_serial() == serial
+        assert sum(call.args[1] == cue for call in shape.call_args_list) == 1
+
+    preview.settings = replace(preview.settings, size=14)
+    preview_frame(preview, 0.25)
+    assert not preview.old and not preview.started
+    assert preview.layouts[cue].get_line_count() == 1
+    preview.settings = original
+
+
 def choose_font(prefs):
     chosen = []
 
@@ -135,14 +176,16 @@ def steps():
     yield from wait(lambda: all(ink(o) > 30 for o in app.outputs), "visible text on every output")
     assert {window.canvas.get_scale_factor() for window in app.windows_by_output.values()} == {1, 2}
     assert len(queries) == 1
-    before = [("First", 0, 36, 1), ("Second", 45, 26, 0.62)]
-    after = [("Second", 0, 36, 1), ("Third", 45, 26, 0.62)]
+    before = [("First", 0, 1, 1), ("Second", 45, 0.72, 0.62)]
+    after = [("Second", 0, 1, 1), ("Third", 45, 0.72, 0.62)]
     moving = [row for row in transition(before, after, 0.5, 36, "roll") if row[0] == "Second"]
-    assert moving == [("Second", 22.5, 31, 0.81)]
+    assert moving == [("Second", 22.5, 0.86, 0.81)]
     assert all(row[3] == 0 for row in transition(before, after, 0.5, 36, "fade"))
     child = subprocess.Popen([os.environ["VERSEWALL_BIN"]])
     yield from wait(lambda: app.prefs is not None and child.poll() == 0, "settings activation")
     yield from wait(lambda: app.prefs.preview.get_allocated_width() >= 320, "preview layout")
+    check_stable_wrap(app.prefs.preview)
+    app.prefs.update_preview()
     app.prefs.hide()
     target = app.outputs[-1]
     yield
@@ -212,7 +255,7 @@ def steps():
         "PlaybackStatus": GLib.Variant("s", status), "Metadata": GLib.Variant("a{sv}", metadata)}, [])))
     yield from wait(lambda: app.lines == ("New recording",), "resume on another track")
     assert len(queries) == 2
-    print("PASS Wayland: installed favorites, font search and categories, animations, scaling, playback sync")
+    print("PASS Wayland: fixed line breaks in all animations, scaling, font browser, playback sync")
 
 
 def advance():
