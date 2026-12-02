@@ -12,18 +12,6 @@ Open **Versewall** from the app menu to choose a monitor, font, text color, size
 
 **Animation** offers Fade (default), Roll, Wipe, Slide and Zoom. Roll shows the current and next line and moves the next lyric up as it becomes current. Wipe reveals lyrics left to right, Slide moves the lyric block up, and Zoom scales it up as it appears. Lyrics keep their line breaks as they animate. Use **Replay preview** to compare effects and **Transition duration** to adjust speed. A duration of 0 ms switches lyrics instantly.
 
-## Font previews
-
-Each GIF uses the same lyrics, wallpaper, and Roll animation.
-
-| Family | Category |
-| --- | --- |
-| [Bahnschrift Condensed](.github/previews/bahnschrift.gif) | Sans serif |
-| [Cascadia Mono](.github/previews/cascadia-mono.gif) | Sans serif |
-| [Rockwell](.github/previews/rockwell.gif) | Serif |
-| [Baskerville Old Face](.github/previews/baskerville-old-face.gif) | Serif |
-| [Harlow Solid Italic](.github/previews/harlow-solid-italic.gif) | Script |
-
 ## Technologies
 
 - [Hyprland](https://hypr.land/) and [Quickshell](https://quickshell.org/)
