@@ -10,7 +10,7 @@ mkdir -p "$XDG_CONFIG_HOME"
 unset WAYLAND_DISPLAY DISPLAY SWAYSOCK
 export NO_AT_BRIDGE=1 GDK_BACKEND=wayland
 export WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
-printf '%s\n' 'output * mode 800x600' 'output * bg #101010 solid_color' 'seat * hide_cursor 100' > "$XDG_RUNTIME_DIR/sway.conf"
+printf '%s\n' 'output * mode 800x600' 'output HEADLESS-1 scale 2' 'output * bg #101010 solid_color' 'seat * hide_cursor 100' > "$XDG_RUNTIME_DIR/sway.conf"
 sway -c "$XDG_RUNTIME_DIR/sway.conf" > "$XDG_RUNTIME_DIR/sway.log" 2>&1 &
 session_pid=$!
 cleanup() {

@@ -1,4 +1,6 @@
+import os
 import time
+import warnings
 from collections import Counter
 from dataclasses import dataclass
 
@@ -8,7 +10,9 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("PangoCairo", "1.0")
 gi.require_version("GtkLayerShell", "0.1")
-from gi.repository import Gdk, Gtk, GtkLayerShell as Layer, Pango, PangoCairo
+from gi.repository import Gdk, GLib, Gtk, GtkLayerShell as Layer, Pango, PangoCairo
+
+from .core import DEFAULT_FONT
 
 
 @dataclass
@@ -40,11 +44,24 @@ def layer_shell_available(display):
     return "Wayland" in display.__gtype__.name and Layer.is_supported()
 
 
-def line_layout(cr, text, size, width):
+def register_default_font():
+    path = os.environ.get("VERSEWALL_FONT_FILE")
+    font_map = PangoCairo.FontMap.get_default()
+    if path and hasattr(font_map, "add_font_file"):
+        try:
+            font_map.add_font_file(path)
+        except GLib.Error as exc:
+            warnings.warn(f"Could not load the default lyric font: {exc}", stacklevel=2)
+
+
+def font_description(name):
+    font = Pango.FontDescription.from_string(name)
+    return font if font.get_family() else Pango.FontDescription.from_string(DEFAULT_FONT)
+
+
+def line_layout(cr, text, font, size, width):
     layout = PangoCairo.create_layout(cr)
-    font = Pango.FontDescription()
-    font.set_family("Sans")
-    font.set_weight(Pango.Weight.SEMIBOLD)
+    font = font.copy()
     font.set_absolute_size(round(size * Pango.SCALE))
     layout.set_font_description(font)
     layout.set_width(int(width * Pango.SCALE))
@@ -56,9 +73,9 @@ def line_layout(cr, text, size, width):
     return layout
 
 
-def place_lines(cr, lines, size, width, height, preview):
+def place_lines(cr, lines, font, size, width, height, preview):
     sizes = [size if i == 0 else size * 0.72 for i in range(len(lines))]
-    heights = [line_layout(cr, text, pixels, width).get_pixel_size()[1]
+    heights = [line_layout(cr, text, font, pixels, width).get_pixel_size()[1]
                for text, pixels in zip(lines, sizes)]
     space = max(4, size * 0.18)
     total = sum(heights) + space * max(0, len(lines) - 1)
@@ -138,26 +155,33 @@ class Canvas(Gtk.DrawingArea):
             cr.set_source_rgba(0, 0, 0, 0)
         cr.paint()
         cr.restore()
+
+        # Transparent surfaces need grayscale coverage to avoid color fringes.
+        options = cr.get_font_options()
+        options.set_antialias(cairo.ANTIALIAS_GRAY)
+        cr.set_font_options(options)
+        font = font_description(self.settings.font)
         duration = self.settings.fade_ms / 1000
         progress = min(1, (time.monotonic() - self.started) / duration) if duration else 1
         size = self.settings.size * (0.53 if self.preview else 1)
         line_width = width * (0.91 if self.preview else 0.82)
-        previous = place_lines(cr, self.old, size, line_width, height, self.preview) if progress < 1 else []
-        current = place_lines(cr, self.lines, size, line_width, height, self.preview)
+        previous = place_lines(cr, self.old, font, size, line_width, height, self.preview) if progress < 1 else []
+        current = place_lines(cr, self.lines, font, size, line_width, height, self.preview)
         color = Gdk.RGBA()
         color.parse(self.settings.color)
-        x = (width - line_width) / 2
+        scale = self.get_scale_factor()
+        x = round((width - line_width) * scale / 2) / scale
         for text, y, pixels, alpha in transition(previous, current, progress, size, self.settings.lines > 1):
             if alpha <= 0:
                 continue
-            layout = line_layout(cr, text, pixels, line_width)
-            cr.move_to(x + 1, y + 2)
+            layout = line_layout(cr, text, font, pixels, line_width)
+            y = round(y * scale) / scale
+            cr.move_to(x, y)
             PangoCairo.layout_path(cr, layout)
-            cr.set_source_rgba(0, 0, 0, alpha * 0.68)
-            cr.set_line_width(max(1.5, size * 0.065))
+            cr.set_source_rgba(0, 0, 0, alpha * 0.65)
+            cr.set_line_width(max(1, pixels * 0.035))
             cr.set_line_join(cairo.LINE_JOIN_ROUND)
-            cr.stroke_preserve()
-            cr.fill()
+            cr.stroke()
             cr.set_source_rgba(color.red, color.green, color.blue, alpha)
             cr.move_to(x, y)
             PangoCairo.show_layout(cr, layout)

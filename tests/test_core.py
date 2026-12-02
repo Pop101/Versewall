@@ -37,11 +37,13 @@ class PreferencesTests(unittest.TestCase):
     def test_round_trip_and_invalid_values(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "sub/settings.json"
-            expected = Settings("HDMI-A-1", "#cd1234", 4, 52, 0)
+            expected = Settings("HDMI-A-1", "#cd1234", 4, 52, 0, "Noto Serif Italic")
             expected.save(path)
             self.assertEqual(Settings.load(path), expected)
-            path.write_text('{"color": 5, "lines": true, "size": 400}')
+            path.write_text('{"color": 5, "lines": true, "size": 400, "font": " "}')
             self.assertEqual(Settings.load(path), Settings())
+            path.write_text('{"size": 40}')
+            self.assertEqual(Settings.load(path), Settings(size=40))
             path.write_text("broken")
             self.assertEqual(Settings.load(path), Settings())
 

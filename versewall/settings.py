@@ -1,8 +1,8 @@
 from dataclasses import replace
 
-from gi.repository import Gdk, Gtk
+from gi.repository import Gdk, Gtk, Pango
 
-from .render import Canvas
+from .render import Canvas, font_description
 
 SAMPLE = ("The evening settles into blue", "A little light along the shore",
           "We follow where the river turns", "Past windows open to the sky",
@@ -46,15 +46,21 @@ class Preferences(Gtk.ApplicationWindow):
         self.color.connect("color-set", self.pick_color)
         row(1, "Text color", self.color)
 
+        self.font = Gtk.FontButton(title="Lyric font", show_size=False)
+        self.font.set_level(Gtk.FontChooserLevel.STYLE)
+        self.font.set_font_desc(font_description(app.settings.font))
+        self.font.connect("font-set", self.pick_font)
+        row(2, "Font", self.font)
+
         def number(n, label, key, lo, hi, step):
             control = Gtk.SpinButton.new_with_range(lo, hi, step)
             control.set_value(getattr(app.settings, key))
             control.connect("value-changed", lambda w: self.change(key, w.get_value_as_int()))
             row(n, label, control)
 
-        number(2, "Visible lines (including current)", "lines", 1, 5, 1)
-        number(3, "Text size (px)", "size", 14, 80, 1)
-        number(4, "Transition duration (ms)", "fade_ms", 0, 1500, 50)
+        number(3, "Visible lines (including current)", "lines", 1, 5, 1)
+        number(4, "Text size (px)", "size", 14, 80, 1)
+        number(5, "Transition duration (ms)", "fade_ms", 0, 1500, 50)
         box.pack_start(Gtk.Separator(), False, False, 0)
         self.status = Gtk.Label(xalign=0, wrap=True, selectable=True)
         box.pack_start(self.status, False, False, 0)
@@ -82,6 +88,12 @@ class Preferences(Gtk.ApplicationWindow):
     def pick_color(self, button):
         c = button.get_rgba()
         self.change("color", "#{:02x}{:02x}{:02x}".format(*(round(v * 255) for v in (c.red, c.green, c.blue))))
+
+    def pick_font(self, button):
+        font = button.get_font_desc()
+        if font and font.get_family():
+            font.unset_fields(Pango.FontMask.SIZE)
+            self.change("font", font.to_string())
 
     def change(self, key, value):
         self.owner.configure(replace(self.owner.settings, **{key: value}))

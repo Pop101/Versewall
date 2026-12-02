@@ -15,7 +15,7 @@ from versewall.app import App
 from versewall.core import Settings, settings_path
 from versewall.media import PATH, PLAYER, PROPS
 from versewall.render import transition
-from gi.repository import GdkPixbuf, Gio, GLib
+from gi.repository import GdkPixbuf, Gio, GLib, Pango
 
 XML = f"""<node><interface name="{PLAYER}">
   <property name="PlaybackStatus" type="s" access="read"/>
@@ -82,6 +82,7 @@ def steps():
     assert app.prefs is None
     yield from wait(lambda: app.lines == ("First line", "Second line"), "first and upcoming lyric")
     yield from wait(lambda: all(ink(o) > 30 for o in app.outputs), "visible text on every output")
+    assert {window.canvas.get_scale_factor() for window in app.windows_by_output.values()} == {1, 2}
     assert len(queries) == 1
     before = [("First", 0, 36, 1), ("Second", 45, 26, 0.62)]
     after = [("Second", 0, 36, 1), ("Third", 45, 26, 0.62)]
@@ -92,6 +93,14 @@ def steps():
     yield from wait(lambda: app.prefs is not None and child.poll() == 0, "settings activation")
     app.prefs.hide()
     target = app.outputs[-1]
+    yield
+    default_pixels = capture(target).get_pixels()
+    app.prefs.font.set_font_desc(Pango.FontDescription.from_string("Monospace Bold 24"))
+    app.prefs.font.emit("font-set")
+    assert app.settings.font == "Monospace Bold" and app.settings.size == 36
+    assert app.prefs.preview.settings.font == app.settings.font
+    yield from wait(lambda: capture(target).get_pixels() != default_pixels, "font repainted the wallpaper")
+
     app.prefs.monitors.set_active_id(target.key)
     app.prefs.change("lines", 1)
     app.prefs.change("color", "#d0a0ff")
@@ -127,7 +136,7 @@ def steps():
         "PlaybackStatus": GLib.Variant("s", status), "Metadata": GLib.Variant("a{sv}", metadata)}, [])))
     yield from wait(lambda: app.lines == ("New recording",), "resume on another track")
     assert len(queries) == 2
-    print("PASS Wayland: three outputs, rolling lyrics, settings, selection, seek, pause, track change")
+    print("PASS Wayland: 1× and 2× output scaling, font picker, rolling lyrics, settings, seek, pause, track change")
 
 
 def advance():

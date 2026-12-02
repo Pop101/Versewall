@@ -8,6 +8,8 @@ import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+DEFAULT_FONT = "Inter Medium"
+
 
 @dataclass(frozen=True)
 class Track:
@@ -88,6 +90,7 @@ class Settings:
     lines: int = 2
     size: int = 36
     fade_ms: int = 350
+    font: str = DEFAULT_FONT
 
     @classmethod
     def load(cls, path):
@@ -103,9 +106,13 @@ class Settings:
             return value if type(value) is int and lo <= value <= hi else getattr(defaults, key)
         color = raw.get("color")
         monitor = raw.get("monitor")
+        font = raw.get("font")
+        if not isinstance(font, str) or not font.strip() or not font.isprintable():
+            font = defaults.font
         return cls(monitor if isinstance(monitor, str) and monitor else "*",
                    color if isinstance(color, str) and re.fullmatch("#[0-9a-fA-F]{6}", color) else defaults.color,
-                   integer("lines", 1, 5), integer("size", 14, 80), integer("fade_ms", 0, 1500))
+                   integer("lines", 1, 5), integer("size", 14, 80), integer("fade_ms", 0, 1500),
+                   font.strip())
 
     def save(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
