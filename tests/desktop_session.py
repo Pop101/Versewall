@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from versewall.app import App
 from versewall.core import Settings, settings_path
 from versewall.media import PATH, PLAYER, PROPS
-from gi.repository import Gdk, GdkPixbuf, Gio, GLib
+from versewall.render import transition
+from gi.repository import GdkPixbuf, Gio, GLib
 
 XML = f"""<node><interface name="{PLAYER}">
   <property name="PlaybackStatus" type="s" access="read"/>
@@ -23,8 +24,6 @@ XML = f"""<node><interface name="{PLAYER}">
   <property name="Rate" type="d" access="read"/>
   <signal name="Seeked"><arg type="x"/></signal></interface></node>"""
 app = App()
-mode = os.environ["TEST_MODE"]
-count = 2 if mode == "wayland" else 1
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 info = Gio.DBusNodeInfo.new_for_xml(XML)
 metadata = {"xesam:title": GLib.Variant("s", "Fixture"),
@@ -61,8 +60,6 @@ def wait(check, description, seconds=8):
 
 def capture(output):
     geom = output.geometry
-    if mode == "x11":
-        return Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(), 0, 0, geom.width, geom.height)
     outputs = json.loads(subprocess.check_output(["swaymsg", "-t", "get_outputs", "-r"]))
     name = next(o["name"] for o in outputs if o["rect"]["x"] == geom.x and o["rect"]["y"] == geom.y)
     path = Path(os.environ["XDG_RUNTIME_DIR"]) / (name + ".png")
@@ -81,13 +78,17 @@ def ink(output):
 
 def steps():
     global position, status, started
-    yield from wait(lambda: app.mode == mode and len(app.windows_by_output) == count,
-                    f"expected {count} wallpaper surfaces on {mode}, got {app.mode!r}")
+    yield from wait(lambda: app.layer_shell and len(app.windows_by_output) == 2, "two wallpaper surfaces")
     assert app.prefs is None
     yield from wait(lambda: app.lines == ("First line", "Second line"), "first and upcoming lyric")
     yield from wait(lambda: all(ink(o) > 30 for o in app.outputs), "visible text on every output")
     assert len(queries) == 1
-    child = subprocess.Popen(["versewall"])
+    before = [("First", 0, 36, 1), ("Second", 45, 26, 0.62)]
+    after = [("Second", 0, 36, 1), ("Third", 45, 26, 0.62)]
+    moving = [row for row in transition(before, after, 0.5, 36, True) if row[0] == "Second"]
+    assert moving == [("Second", 22.5, 31, 0.81)]
+    assert all(row[3] == 0 for row in transition(before[:1], after[:1], 0.5, 36, False))
+    child = subprocess.Popen([os.environ["VERSEWALL_BIN"]])
     yield from wait(lambda: app.prefs is not None and child.poll() == 0, "settings activation")
     app.prefs.hide()
     target = app.outputs[-1]
@@ -98,18 +99,17 @@ def steps():
     assert app.settings.monitor == target.key
     assert len(app.windows_by_output) == 1
     yield from wait(lambda: app.lines == ("First line",), "line count applied")
-    if count > 1:
-        ready = time.monotonic() + 0.75
-        yield from wait(lambda: time.monotonic() > ready, "finish transitions")
-        yield from wait(lambda: ink(app.outputs[0]) < 10 and ink(target) > 30, "selected output only")
-        subprocess.run(["swaymsg", "create_output"], check=True, stdout=subprocess.DEVNULL)
-        yield from wait(lambda: len(app.outputs) == 3, "hot-plugged output enumerated")
-        assert len(app.windows_by_output) == 1
-        app.prefs.monitors.set_active_id("*")
-        yield from wait(lambda: len(app.windows_by_output) == 3, "all three outputs enabled")
-        ready = time.monotonic() + 0.75
-        yield from wait(lambda: time.monotonic() > ready, "finish hotplug transition")
-        yield from wait(lambda: all(ink(o) > 30 for o in app.outputs), "lyrics on hot-plugged output")
+    ready = time.monotonic() + 0.75
+    yield from wait(lambda: time.monotonic() > ready, "finish transitions")
+    yield from wait(lambda: ink(app.outputs[0]) < 10 and ink(target) > 30, "selected output only")
+    subprocess.run(["swaymsg", "create_output"], check=True, stdout=subprocess.DEVNULL)
+    yield from wait(lambda: len(app.outputs) == 3, "hot-plugged output enumerated")
+    assert len(app.windows_by_output) == 1
+    app.prefs.monitors.set_active_id("*")
+    yield from wait(lambda: len(app.windows_by_output) == 3, "all three outputs enabled")
+    ready = time.monotonic() + 0.75
+    yield from wait(lambda: time.monotonic() > ready, "finish hotplug transition")
+    yield from wait(lambda: all(ink(o) > 30 for o in app.outputs), "lyrics on hot-plugged output")
     position, started = 8.6, time.monotonic()
     bus.emit_signal(None, PATH, PLAYER, "Seeked", GLib.Variant("(x)", (8600000,)))
     yield from wait(lambda: app.lines == ("Second line",), "advance after seek", 2)
@@ -127,7 +127,7 @@ def steps():
         "PlaybackStatus": GLib.Variant("s", status), "Metadata": GLib.Variant("a{sv}", metadata)}, [])))
     yield from wait(lambda: app.lines == ("New recording",), "resume on another track")
     assert len(queries) == 2
-    print(f"PASS {mode}: {len(app.outputs)} output(s), pixels, settings, selection, seek, pause, track change")
+    print("PASS Wayland: three outputs, rolling lyrics, settings, selection, seek, pause, track change")
 
 
 def advance():

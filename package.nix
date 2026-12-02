@@ -1,18 +1,22 @@
-{ lib, stdenvNoCC, python3, gtk3, gtk-layer-shell, gobject-introspection, wrapGAppsHook3 }:
-stdenvNoCC.mkDerivation {
+{ lib, python3Packages, gtk3, gtk-layer-shell, gobject-introspection, wrapGAppsHook3 }:
+python3Packages.buildPythonApplication {
   pname = "versewall";
   version = "0.1.0";
   src = lib.cleanSource ./.;
+  pyproject = true;
+  build-system = [ python3Packages.setuptools ];
+  dependencies = with python3Packages; [ pygobject3 pycairo ];
   nativeBuildInputs = [ gobject-introspection wrapGAppsHook3 ];
-  buildInputs = [
-    (python3.withPackages (p: [ p.pygobject3 p.pycairo ]))
-    gtk3 gtk-layer-shell
-  ];
-  dontBuild = true;
-  installFlags = [ "PREFIX=$(out)" ];
-  doCheck = true;
+  buildInputs = [ gtk3 gtk-layer-shell ];
+  dontWrapGApps = true;
+  preFixup = ''
+    makeWrapperArgs+=("''${gappsWrapperArgs[@]}")
+  '';
+  postInstall = ''
+    install -Dm644 io.github.Pop101.Versewall.desktop "$out/share/applications/io.github.Pop101.Versewall.desktop"
+  '';
   checkPhase = ''
-    python3 -m unittest discover -s tests -p 'test_*.py'
+    python -m unittest discover -s tests
   '';
   meta = {
     description = "Time-synced lyrics on the Linux desktop wallpaper";

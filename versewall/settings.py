@@ -54,7 +54,7 @@ class Preferences(Gtk.ApplicationWindow):
 
         number(2, "Visible lines (including current)", "lines", 1, 5, 1)
         number(3, "Text size (px)", "size", 14, 80, 1)
-        number(4, "Fade duration (ms)", "fade_ms", 0, 1500, 50)
+        number(4, "Transition duration (ms)", "fade_ms", 0, 1500, 50)
         box.pack_start(Gtk.Separator(), False, False, 0)
         self.status = Gtk.Label(xalign=0, wrap=True, selectable=True)
         box.pack_start(self.status, False, False, 0)

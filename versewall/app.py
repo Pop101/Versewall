@@ -1,4 +1,3 @@
-import json
 import math
 import signal
 import sys
@@ -13,16 +12,10 @@ from gi.repository import Gdk, Gio, GLib, Gtk
 from .core import Settings, settings_path
 from .media import Players
 from .provider import Fetcher
-from .render import Wallpaper, backend, outputs
+from .render import Wallpaper, layer_shell_available, outputs
 from .settings import Preferences
 
 APP_ID = "io.github.Pop101.Versewall"
-BRIDGE = APP_ID + ".Renderer"
-BRIDGE_PATH = "/io/github/Pop101/Versewall/Renderer"
-BRIDGE_XML = f"""<node><interface name="{BRIDGE}">
-  <method name="Snapshot"><arg type="s" direction="out"/></method>
-  <signal name="Changed"><arg type="s"/></signal>
-</interface></node>"""
 
 
 class App(Gtk.Application):
@@ -34,13 +27,10 @@ class App(Gtk.Application):
         self.prefs = None
         self.windows_by_output = {}
         self.outputs = []
-        self.mode = ""
         self.lines = ()
         self.playback = self.track = self.result = None
         self.expires = 0
         self.timer = self.layout_idle = 0
-        self.surface_specs = {}
-        self.state = "{}"
         self.save_error = ""
 
     def do_startup(self):
@@ -48,21 +38,17 @@ class App(Gtk.Application):
         self.hold()
         GLib.set_application_name("Versewall")
         self.bus = self.get_dbus_connection()
-        self.bridge_info = Gio.DBusNodeInfo.new_for_xml(BRIDGE_XML)
-        self.bus.register_object(BRIDGE_PATH, self.bridge_info.interfaces[0], self.bridge_call, None, None)
         self.display = Gdk.Display.get_default()
+        self.layer_shell = layer_shell_available(self.display)
         screen = self.display.get_default_screen()
         for obj, names in [(self.display, ("monitor-added", "monitor-removed")),
-                           (screen, ("monitors-changed", "size-changed", "composited-changed"))]:
+                           (screen, ("monitors-changed",))]:
             for name in names:
                 obj.connect(name, self.schedule_layout)
         self.rebuild()
         self.fetcher = Fetcher(lambda *args: GLib.idle_add(self.got_result, *args))
         self.players = Players(self.bus, lambda p: GLib.idle_add(self.got_playback, p))
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self.quit)
-
-    def bridge_call(self, bus, sender, path, iface, method, args, invocation):
-        invocation.return_value(GLib.Variant("(s)", (self.state,)))
 
     def do_command_line(self, command):
         if not command.get_options_dict().contains("background"):
@@ -92,26 +78,20 @@ class App(Gtk.Application):
 
     def rebuild(self):
         self.layout_idle = 0
-        self.mode = backend(self.display)
         self.outputs = outputs(self.display)
-        chosen = self.chosen()
-        specs = {o.key: (self.mode, o.monitor, o.geometry.x, o.geometry.y,
-                         o.geometry.width, o.geometry.height) for o in chosen
-                 if self.mode in ("x11", "wayland")}
-        for key, old in self.surface_specs.items():
-            if specs.get(key) != old:
+        chosen = [output for output in self.outputs
+                  if self.layer_shell and self.settings.monitor in ("*", output.key)]
+        monitors = {output.key: output.monitor for output in chosen}
+        for key, window in list(self.windows_by_output.items()):
+            if monitors.get(key) != window.monitor:
                 self.windows_by_output.pop(key).destroy()
         for output in chosen:
-            if output.key in specs and output.key not in self.windows_by_output:
-                self.windows_by_output[output.key] = Wallpaper(output, self.mode, self.settings)
-        self.surface_specs = specs
+            if output.key not in self.windows_by_output:
+                self.windows_by_output[output.key] = Wallpaper(output, self.settings)
         if self.prefs:
             self.prefs.update_outputs()
         self.render()
         return False
-
-    def chosen(self):
-        return [o for o in self.outputs if self.settings.monitor in ("*", o.key)]
 
     def got_playback(self, playback):
         self.playback = playback
@@ -165,29 +145,18 @@ class App(Gtk.Application):
                 if deadline is not None and p.rate > 0:
                     ms = math.ceil((deadline - now) * 1000 / p.rate)
                     self.timer = GLib.timeout_add(max(1, min(ms, 2**31 - 1)), self.on_cue)
-        changed_style = getattr(self, "_style", None) != self.settings
-        self._style = self.settings
         self.lines = lines
         for window in self.windows_by_output.values():
-            window.canvas.settings = self.settings
-            window.canvas.show_lines(lines)
-            if changed_style:
-                window.canvas.queue_draw()
-        # GNOME Shell owns its wallpaper actors. Send a new snapshot only on change.
-        state = json.dumps({"lines": lines if self.mode == "shell" else (),
-                            "outputs": [[o.geometry.x, o.geometry.y] for o in self.chosen()],
-                            "color": self.settings.color, "size": self.settings.size,
-                            "fade": self.settings.fade_ms})
-        if state != self.state:
-            self.state = state
-            self.bus.emit_signal(None, BRIDGE_PATH, BRIDGE, "Changed", GLib.Variant("(s)", (state,)))
+            canvas = window.canvas
+            if canvas.settings != self.settings:
+                canvas.settings = self.settings
+                canvas.queue_draw()
+            canvas.show_lines(lines)
         if self.prefs:
             if self.track:
                 status = f"{self.track.artist} — {self.track.title}\n{status}"
-            if self.mode == "shell":
-                status += "\nWallpaper rendering requires layer shell or the bundled GNOME extension."
-            elif self.mode == "unavailable":
-                status += "\nEnable desktop compositing to draw transparent lyrics."
+            if not self.layer_shell:
+                status += "\nWallpaper lyrics require a Wayland session with layer shell, such as Hyprland."
             if self.save_error:
                 status += "\n" + self.save_error
             self.prefs.status.set_text(status)

@@ -6,8 +6,7 @@
     let
       eachSystem = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ];
     in {
-      homeManagerModules.default = import ./home-module.nix { inherit self; };
-      homeManagerModules.omanix = import ./home-module.nix { inherit self; omanix = true; };
+      homeManagerModules.omanix = import ./home-module.nix { inherit self; };
       packages = eachSystem (system: {
         default = nixpkgs.legacyPackages.${system}.callPackage ./package.nix {};
       });
@@ -15,7 +14,10 @@
         let pkgs = nixpkgs.legacyPackages.${system}; in {
           default = pkgs.mkShell {
             inputsFrom = [ self.packages.${system}.default ];
-            packages = with pkgs; [ sway grim xvfb-run xorg-server xcompmgr dbus ];
+            packages = with pkgs; [
+              (python3.withPackages (p: [ p.pygobject3 p.pycairo ]))
+              sway grim dbus
+            ];
           };
         });
     };
